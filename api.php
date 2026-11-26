@@ -75,7 +75,18 @@ $app->post('/facturas-proveedor', function (Request $request, Response $response
     $body = $request->getBody()->getContents();
     $data = json_decode($body, true);
 
-    $sql = "SELECT id,serie_documento,nro_documento,valor_total from compras where id_proveedor=:proveedor and idTipoDoc='01'";
+    $sql = "SELECT
+    c.id,
+    c.serie_documento,
+    c.nro_documento,
+    c.valor_total
+FROM compras c
+LEFT JOIN notacreditos n
+    ON c.id = n.id_compra
+WHERE
+    c.id_proveedor = :proveedor
+    AND c.idTipoDoc = '01'
+    AND n.id_compra IS NULL;";
     $stmt = $pdo->prepare($sql);
 
     $stmt->execute([
@@ -3660,24 +3671,7 @@ $app->get('/pagos-compra/{id}', function (Request $request, Response $response, 
 FROM compra_pagos p
 INNER JOIN cajas c
     ON c.id = p.cuentaPago
-WHERE p.id_compra =:id
-
-UNION ALL
-
-SELECT
-    d.id,
-    d.id_compra,
-    'NOTA CRÉDITO' AS tipo,
-    '' AS caja,
-    n.nro_comprobante AS numero_operacion,
-    -SUM(d.subtotal) AS monto,
-    0 as monto_pendiente,
-    MAX(d.fecha_registro) AS fecha
-FROM detalle_nota_credito_compra d
-INNER JOIN notacreditos n
-    ON n.id = d.id_nota_credito
-WHERE n.id_compra = :id
-GROUP BY d.id_nota_credito";
+WHERE p.id_compra =:id";
 
 /*
 SELECT p.*, c.nombre AS caja
@@ -3802,7 +3796,8 @@ $app->post('/nota-credito-compra', function (
             $stmtPago->execute([
                 $data->id_compra,
                 6, // tipo de pago nota credito
-                'NC',
+                'N.C:'.$idNota.                ' de Compra Nº:'.$data->id_compra.                ' Serie:'.$data->tipoDoc.
+                ' Documento:'.$data->serie_documento,
                 1,
                 $item->precio*$item->cantidad,
                 0,
@@ -3927,13 +3922,23 @@ $app->post('/nota-credito-compra', function (
 
 $stcompra->execute([$id_compra]);
 
+/**update nota */
+$stNotaPendiente = $pdo->prepare("
+UPDATE compras
+SET monto_pendiente = 0
+WHERE id = ?
+");
+
+$stNotaPendiente->execute([$data->id]);
+
 $stcomprapago = $pdo->prepare("
 UPDATE compra_pagos
-SET monto_pendiente = 0
+SET monto_pendiente = 0,
+monto = ?
 WHERE id_compra = ?
 ");
 
-$stcomprapago->execute([$id_compra]);
+$stcomprapago->execute([$data->valor_total,$data->id]);
 /*
         =======================================
         ACTUALIZAR COMPRA
@@ -4008,12 +4013,9 @@ $stcomprapago->execute([$id_compra]);
 $app->post('/compra', function (Request $request, Response $response) use ($pdo) {
 
     $j = json_decode($request->getBody()->getContents(), true);
-
     $data = json_decode($j['json']);
     $detalle = json_decode($j['detalle']);
-
     $fecha = substr($data->fecha, 0, 10);
-
     $pendiente = ($data->montopendiente < 0) ? 0 : $data->montopendiente;
 
     try {
@@ -6467,7 +6469,7 @@ $app->post('/actualiza-pendiente-compra', function (
             $stmt->execute([
                 ':producto' => $data->id_producto,
                 ':compra'   => $data->id_venta,
-                ':tipo' =>'Salida',
+                ':tipo' =>'Ingreso',
                 ':cantidad' => $cantidadMovimiento,
                 ':precio'   => $detalle['precio'],
                 ':usuario'  => $data->usuario,

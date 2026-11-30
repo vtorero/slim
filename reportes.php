@@ -23,15 +23,15 @@ $app = AppFactory::create();
 
 
 //Local dev
-/*
+
 $dsn = "mysql:host=localhost;dbname=aprendea_erp;port=3306;charset=utf8";
 $usuario="aprendea_erp";
 $clave="erp2023*";
-*/
+/*
 $dsn = "mysql:host=localhost;dbname=aprendea_erp;port=3306;charset=utf8";
 $usuario="root";
 $clave= "";
-
+*/
 try {
     $pdo = new PDO($dsn, $usuario, $clave, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -543,7 +543,10 @@ $app->post('/exportarpagos', function (Request $request, Response $response) use
                     s.nombre as sucursal,
                     c.nombre as cuenta,
                     vp.numero_operacion,
-                    vp.monto,
+                    CASE
+                    WHEN v.idTipoDoc = '07' THEN -ABS(vp.monto)
+                    ELSE ABS(vp.monto)
+                    END AS monto,
                     vp.monto_pendiente,
                     v.observacion
                 FROM compra_pagos vp
